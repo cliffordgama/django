@@ -16,13 +16,14 @@ from django.contrib.admin.widgets import (
     AutocompleteSelect,
     AutocompleteSelectMultiple,
 )
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.db.models.utils import get_blank_choice_label
 from django.forms.widgets import Select
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.test.utils import ignore_warnings, isolate_apps
-from django.utils.deprecation import RemovedInDjango70Warning
+from django.utils.deprecation import RemovedInDjango2028Warning
 
 from .models import Band, Concert, Song
 
@@ -239,6 +240,55 @@ class ModelAdminTests(TestCase):
             ),
             True,
         )
+
+    @isolate_apps("modeladmin")
+    def test_lookup_allowed_rejects_reverse_relation(self):
+        class Region(models.Model):
+            name = models.CharField(max_length=256)
+
+        class Country(models.Model):
+            region = models.ManyToManyField(Region)
+
+        class Place(models.Model):
+            country = models.ForeignKey(Country, models.CASCADE)
+
+        for ma, lookup in (
+            (ModelAdmin(Region, self.site), "country__gt"),
+            (ModelAdmin(Country, self.site), "place__gt"),
+        ):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "1", request), False)
+
+    @isolate_apps("modeladmin")
+    def test_disallowed_filtering_o2o_pk(self):
+        class UserProfile(models.Model):
+            user = models.OneToOneField(
+                User, models.PROTECT, primary_key=True, related_name="+"
+            )
+            notes = models.TextField()
+
+        ma = ModelAdmin(UserProfile, self.site)
+        # The "pk" alias should not behave differently.
+        for lookup in "user__password__isnull", "pk__password__isnull":
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, False, request), False)
+
+    @isolate_apps("modeladmin")
+    def test_disallowed_filtering_mti_pk(self):
+        class Media(models.Model):
+            name = models.CharField(max_length=60)
+
+        class Vodcast(Media):
+            media = models.OneToOneField(
+                Media, models.CASCADE, primary_key=True, parent_link=True
+            )
+            released = models.BooleanField(default=False)
+
+        ma = ModelAdmin(Vodcast, self.site)
+        # The "pk" alias should not behave differently.
+        for lookup in "media__name", "pk__name":
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "Django Chat", request), False)
 
     def test_lookup_allowed_considers_dynamic_list_filter(self):
         class ConcertAdmin(ModelAdmin):
@@ -1021,6 +1071,31 @@ class ModelAdminTests(TestCase):
         self.assertEqual(perms_needed, {"band"})
         self.assertEqual(protected, [])
 
+    def test_get_deleted_objects_checks_delete_permission_for_model_outside_admin(self):
+        mock_request = MockRequest()
+        user = User.objects.create_user(username="staff", is_staff=True)
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Band),
+                codename="delete_band",
+            )
+        )
+        mock_request.user = user
+        Song.objects.create(name="Lullaby", band=self.band)
+        self.site.register(Band, ModelAdmin)
+        ma = self.site.get_model_admin(Band)
+        _, _, perms_needed, _ = ma.get_deleted_objects([self.band], mock_request)
+        self.assertIn(Song._meta.verbose_name, perms_needed)
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Song),
+                codename="delete_song",
+            )
+        )
+        mock_request.user.refresh_from_db()
+        _, _, perms_needed, _ = ma.get_deleted_objects([self.band], mock_request)
+        self.assertNotIn(Band._meta.verbose_name, perms_needed)
+
     def test_modeladmin_repr(self):
         ma = ModelAdmin(Band, self.site)
         self.assertEqual(
@@ -1033,20 +1108,20 @@ class ModelAdminTests(TestCase):
             r"Setting ModelAdmin.list_select_related to True is deprecated. "
             r"Use False or a list or tuple of fields to fetch instead."
         )
-        # RemovedInDjango70Warning:
+        # RemovedInDjango2028Warning:
         # with self.assertRaisesMessage(ValueError, msg)
-        with self.assertWarnsMessage(RemovedInDjango70Warning, msg) as warning:
+        with self.assertWarnsMessage(RemovedInDjango2028Warning, msg) as warning:
 
             class TestModelAdmin(ModelAdmin):
                 list_select_related = True
 
         self.assertEqual(warning.filename, __file__)
 
-    # RemovedInDjango70Warning: when the deprecation ends, remove.
+    # RemovedInDjango2028Warning: when the deprecation ends, remove.
     def test_list_select_related_true_deprecated_subclass(self):
         with ignore_warnings(
-            category=RemovedInDjango70Warning,
-            message=r"Setting ModelAdmin.list_select_related to True is deprecated\.",
+            category=RemovedInDjango2028Warning,
+            message="Setting ModelAdmin.list_select_related to True is deprecated.",
         ):
 
             class BaseTestModelAdmin(ModelAdmin):
@@ -1056,7 +1131,7 @@ class ModelAdminTests(TestCase):
         class TestModelAdmin(BaseTestModelAdmin):
             pass
 
-    # RemovedInDjango70Warning: when the deprecation ends, rename.
+    # RemovedInDjango2028Warning: when the deprecation ends, rename.
     def test_get_list_select_related_returns_true_deprecated(self):
         msg = (
             "Returning True from ModelAdmin.get_list_select_related() is "
@@ -1073,9 +1148,9 @@ class ModelAdminTests(TestCase):
             username="bob", email="bob@test.com", password="test"
         )
 
-        # RemovedInDjango70Warning:
+        # RemovedInDjango2028Warning:
         # with self.assertRaisesMessage(ValueError, msg)
-        with self.assertWarnsMessage(RemovedInDjango70Warning, msg) as warning:
+        with self.assertWarnsMessage(RemovedInDjango2028Warning, msg) as warning:
             TestModelAdmin(Band, self.site).get_changelist_instance(request)
         self.assertEqual(warning.filename, __file__)
 

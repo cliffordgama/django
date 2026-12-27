@@ -91,9 +91,7 @@ class LastExecutedQueryTest(TestCase):
 
     def test_query_encoding(self):
         """last_executed_query() returns a string."""
-        data = RawData.objects.filter(raw_data=b"\x00\x46  \xfe").extra(
-            select={"föö": 1}
-        )
+        data = RawData.objects.filter(raw_data=b"\x00\x46  \xfe").annotate(föö=Value(1))
         sql, params = data.query.sql_with_params()
         with data.query.get_compiler("default").execute_sql(CURSOR) as cursor:
             last_sql = cursor.db.ops.last_executed_query(cursor, sql, params)
@@ -389,6 +387,53 @@ class BackendTestCase(TransactionTestCase):
             # same test for DebugCursorWrapper
             self.create_squares(args, "pyformat", multiple=True)
         self.assertEqual(Square.objects.count(), 9)
+
+    def test_cursor_executemany_mixed_length_strings(self):
+        qn = connection.ops.quote_name
+        opts = Post._meta
+        small_text = "s" * 3500
+        large_text = "L" * 4199
+        rows = [
+            ["small", small_text],
+            ["large", large_text],
+        ]
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO %s (%s, %s) VALUES (%%s, %%s)"
+                % (
+                    qn(connection.introspection.identifier_converter(opts.db_table)),
+                    qn(opts.get_field("name").column),
+                    qn(opts.get_field("text").column),
+                ),
+                rows,
+            )
+        self.assertCountEqual(
+            Post.objects.values_list("name", flat=True), ["small", "large"]
+        )
+
+    @skipUnlessDBFeature("supports_paramstyle_pyformat")
+    def test_cursor_executemany_mixed_length_strings_pyformat(self):
+        qn = connection.ops.quote_name
+        opts = Post._meta
+        small_text = "s" * 3500
+        large_text = "L" * 4199
+        rows = [
+            {"name": "small", "text": small_text},
+            {"name": "large", "text": large_text},
+        ]
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO %s (%s, %s) VALUES (%%(name)s, %%(text)s)"
+                % (
+                    qn(connection.introspection.identifier_converter(opts.db_table)),
+                    qn(opts.get_field("name").column),
+                    qn(opts.get_field("text").column),
+                ),
+                rows,
+            )
+        self.assertCountEqual(
+            Post.objects.values_list("name", flat=True), ["small", "large"]
+        )
 
     def test_unicode_fetches(self):
         # fetchone, fetchmany, fetchall return strings as Unicode objects.

@@ -22,6 +22,8 @@ from .models import Person
 
 TEST_ROOT = os.path.dirname(__file__)
 TEST_SETTINGS = {
+    # Show server tracebacks for unhandled exceptions.
+    "DEBUG": True,
     "MEDIA_URL": "media/",
     "MEDIA_ROOT": os.path.join(TEST_ROOT, "media"),
     "STATIC_URL": "static/",
@@ -106,7 +108,6 @@ class LiveServerTestCloseConnectionTest(LiveServerBase):
         self.assertIsNone(conn.connection)
 
 
-@unittest.skip("Flaky test as described in https://code.djangoproject.com/ticket/36770")
 @unittest.skipUnless(connection.vendor == "sqlite", "SQLite specific test.")
 class LiveServerInMemoryDatabaseLockTest(LiveServerBase):
     def test_in_memory_database_lock(self):

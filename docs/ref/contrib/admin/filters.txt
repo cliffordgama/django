@@ -15,9 +15,9 @@ screenshot:
 To activate per-field filtering, set :attr:`ModelAdmin.list_filter` to a list
 or tuple of elements, where each element is one of the following types:
 
-- A field name.
-- A subclass of ``django.contrib.admin.SimpleListFilter``.
-- A 2-tuple containing a field name and a subclass of
+* A field name.
+* A subclass of ``django.contrib.admin.SimpleListFilter``.
+* A 2-tuple containing a field name and a subclass of
   ``django.contrib.admin.FieldListFilter``.
 
 See the examples below for discussion of each of these options for defining
@@ -178,7 +178,7 @@ allows to store::
 
 By defining a filter using the ``__in`` lookup, it is possible to filter for
 any of a group of values. You need to override the ``expected_parameters``
-method, and the specify the ``lookup_kwargs`` attribute with the appropriate
+method, and then specify the ``lookup_kwargs`` attribute with the appropriate
 field name. By default, multiple values in the query string will be separated
 with commas, but this can be customized via the ``list_separator`` attribute.
 The following example shows such a filter using the vertical-pipe character as

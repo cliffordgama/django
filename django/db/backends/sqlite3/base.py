@@ -7,10 +7,11 @@ import decimal
 import warnings
 from collections.abc import Mapping
 from itertools import chain, tee
+from pathlib import Path
 from sqlite3 import dbapi2 as Database
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db import IntegrityError
+from django.db import IntegrityError, InterfaceError
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.utils.asyncio import async_unsafe
 from django.utils.dateparse import parse_date, parse_datetime, parse_time
@@ -202,6 +203,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     @async_unsafe
     def get_new_connection(self, conn_params):
+        database = conn_params["database"]
+        is_uri = isinstance(database, str) and database.startswith("file:")
+        if not is_uri and not self.is_in_memory_db():
+            try:
+                Path(database).parent.mkdir(exist_ok=True, parents=True)
+            except OSError as e:
+                raise InterfaceError(f"Error creating path to SQLite database: {e}.")
         conn = Database.connect(**conn_params)
         register_functions(conn)
 

@@ -109,6 +109,15 @@ Django handles three distinct parts of the work involved in forms:
 It is *possible* to write code that does all of this manually, but Django can
 take care of it all for you.
 
+.. admonition:: There are community-maintained solutions!
+
+    Django has a vibrant ecosystem. There are solutions for customizing how
+    forms are rendered highlighted on the `Community Ecosystem`_ page. The
+    Django Packages `Forms grid`_ has even more options for you!
+
+.. _Community Ecosystem: https://www.djangoproject.com/community/ecosystem/#forms-views
+.. _Forms grid: https://djangopackages.org/grids/g/forms/
+
 Forms in Django
 ===============
 
@@ -578,13 +587,13 @@ Reusable field group templates
 ------------------------------
 
 Each field is available as an attribute of the form, using
-``{{ form.name_of_field }}`` in a template. A field has a
+``{{ form.name_of_field }}`` in a template. A field has an
 :meth:`~django.forms.BoundField.as_field_group` method which renders the
-related elements of the field as a group, its label, widget, errors, and help
+related elements of the field as a group: its label, widget, errors, and help
 text.
 
-This allows generic templates to be written that arrange fields elements in the
-required layout. For example:
+This allows generic templates to be written that arrange each field's elements
+in the required layout. For example:
 
 .. code-block:: html+django
 
@@ -602,8 +611,10 @@ required layout. For example:
       {{ form.urgent.as_field_group }}
     </div>
 
-By default Django uses the ``"django/forms/field.html"`` template which is
-designed for use with the default ``"django/forms/div.html"`` form style.
+By default Django uses the :sourcefile:`"django/forms/field.html"
+<django/forms/templates/django/forms/field.html>` template which is designed
+for use with the default :sourcefile:`"django/forms/div.html"
+<django/forms/templates/django/forms/div.html>` form style.
 
 The default template can be customized by setting
 :attr:`~django.forms.renderers.BaseRenderer.field_template_name` in your

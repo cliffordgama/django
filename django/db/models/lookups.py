@@ -1,5 +1,7 @@
 import itertools
 import math
+from collections.abc import Iterator
+from functools import cached_property
 
 from django.core.exceptions import EmptyResultSet, FullResultSet
 from django.db.models.expressions import (
@@ -21,7 +23,6 @@ from django.db.models.fields import (
 )
 from django.db.models.query_utils import RegisterLookupMixin
 from django.utils.datastructures import OrderedSet
-from django.utils.functional import cached_property
 from django.utils.hashable import make_hashable
 
 
@@ -292,7 +293,9 @@ class FieldGetDbPrepValueIterableMixin(FieldGetDbPrepValueMixin):
     def get_prep_lookup(self):
         if hasattr(self.rhs, "resolve_expression"):
             return self.rhs
-        if any(hasattr(value, "resolve_expression") for value in self.rhs):
+        # Prevent iterator from being consumed by any().
+        rhs = list(self.rhs) if isinstance(self.rhs, Iterator) else self.rhs
+        if any(hasattr(value, "resolve_expression") for value in rhs):
             # Wrap direct values in Value expressions so they are handled by
             # the database at compilation time, along with other expressions.
             return ExpressionList(
@@ -302,11 +305,11 @@ class FieldGetDbPrepValueIterableMixin(FieldGetDbPrepValueMixin):
                         if hasattr(value, "resolve_expression")
                         else Value(value, getattr(self.lhs, "output_field", None))
                     )
-                    for value in self.rhs
+                    for value in rhs
                 ]
             )
         prepared_values = []
-        for rhs_value in self.rhs:
+        for rhs_value in rhs:
             if (
                 self.prepare_rhs
                 and hasattr(self.lhs, "output_field")
@@ -347,7 +350,7 @@ class FieldGetDbPrepValueIterableMixin(FieldGetDbPrepValueMixin):
         sql, params = zip(
             *(
                 self.resolve_expression_parameter(compiler, connection, sql, param)
-                for sql, param in zip(*pre_processed)
+                for sql, param in zip(*pre_processed, strict=True)
             )
         )
         params = itertools.chain.from_iterable(params)
@@ -499,6 +502,7 @@ class IntegerLessThanOrEqual(IntegerFieldOverflow, LessThanOrEqual):
 @Field.register_lookup
 class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
     lookup_name = "in"
+    rhs_contains_none = False
 
     def get_prep_lookup(self):
         from django.db.models.sql.query import Query  # avoid circular import
@@ -514,6 +518,19 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
             if not self.rhs.has_select_fields:
                 self.rhs.clear_select_clause()
                 self.rhs.add_fields(["pk"])
+        elif self.rhs_is_direct_value():
+            try:
+                # Remove None from the list as NULL is never equal
+                # to anything.
+                rhs = OrderedSet(self.rhs)
+                if None in rhs:
+                    self.rhs_contains_none = True
+                    rhs.discard(None)
+            except TypeError:  # Unhashable items in self.rhs
+                rhs = [r for r in self.rhs if r is not None]
+
+            self.rhs = rhs
+
         return super().get_prep_lookup()
 
     def process_rhs(self, compiler, connection):
@@ -525,19 +542,12 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
             )
 
         if self.rhs_is_direct_value():
-            # Remove None from the list as NULL is never equal to anything.
-            try:
-                rhs = OrderedSet(self.rhs)
-                rhs.discard(None)
-            except TypeError:  # Unhashable items in self.rhs
-                rhs = [r for r in self.rhs if r is not None]
-
-            if not rhs:
+            if not self.rhs:
                 raise EmptyResultSet
 
             # rhs should be an iterable; use batch_process_rhs() to
             # prepare/transform those values.
-            sqls, sqls_params = self.batch_process_rhs(compiler, connection, rhs)
+            sqls, sqls_params = self.batch_process_rhs(compiler, connection, self.rhs)
             placeholder = "(" + ", ".join(sqls) + ")"
             return (placeholder, sqls_params)
         return super().process_rhs(compiler, connection)
@@ -656,7 +666,8 @@ class Range(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
     lookup_name = "range"
 
     def get_rhs_op(self, connection, rhs):
-        return "BETWEEN %s AND %s" % (rhs[0], rhs[1])
+        start, end = rhs
+        return "BETWEEN %s AND %s" % (start, end)
 
 
 @Field.register_lookup
@@ -781,17 +792,18 @@ class UUIDTextMixin:
     a native datatype for UUID.
     """
 
-    def process_rhs(self, qn, connection):
+    def as_sql(self, compiler, connection):
         if not connection.features.has_native_uuid_field:
             from django.db.models.functions import Replace
 
-            if self.rhs_is_direct_value():
-                self.rhs = Value(self.rhs)
-            self.rhs = Replace(
-                self.rhs, Value("-"), Value(""), output_field=CharField()
+            copy = self.copy()
+            if copy.rhs_is_direct_value():
+                copy.rhs = Value(copy.rhs)
+            copy.rhs = Replace(
+                copy.rhs, Value("-"), Value(""), output_field=CharField()
             )
-        rhs, params = super().process_rhs(qn, connection)
-        return rhs, params
+            return super(UUIDTextMixin, copy).as_sql(compiler, connection)
+        return super().as_sql(compiler, connection)
 
 
 @UUIDField.register_lookup

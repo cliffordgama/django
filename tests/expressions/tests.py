@@ -68,6 +68,7 @@ from django.db.models.functions import (
     TruncDate,
     Upper,
 )
+from django.db.models.lookups import Exact
 from django.db.models.sql import constants
 from django.db.models.sql.datastructures import Join
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
@@ -530,7 +531,7 @@ class BasicExpressionsTests(TestCase):
         Employee.objects.create(firstname="John", lastname="Doe")
         e2 = Employee.objects.create(firstname="Jack", lastname="Jackson")
         e3 = Employee.objects.create(firstname="Jack", lastname="jackson")
-        self.assertSequenceEqual(
+        self.assertCountEqual(
             Employee.objects.filter(lastname__startswith=F("firstname")),
             [e2, e3] if connection.features.has_case_insensitive_like else [e2],
         )
@@ -813,7 +814,7 @@ class BasicExpressionsTests(TestCase):
             ),
         )
         self.assertSequenceEqual(
-            qs.values_list("ceo_company", flat=True),
+            qs.order_by("pk").values_list("ceo_company", flat=True),
             [self.example_inc.pk, self.foobar_ltd.pk, self.gmbh.pk],
         )
 
@@ -3019,6 +3020,32 @@ class NegatedExpressionTests(TestCase):
             .order_by("name"),
             [("Example Inc.", False), ("Foobar Ltd.", True)],
         )
+
+    def test_values_null(self):
+        eu = Case(When(based_in_eu=True, then=True), output_field=BooleanField())
+        self.assertSequenceEqual(
+            Company.objects.annotate(negated=~eu)
+            .values_list("name", "negated")
+            .order_by("name"),
+            [("Example Inc.", False), ("Foobar Ltd.", None)],
+        )
+
+    if not connection.features.supports_boolean_expr_in_select_clause:
+        unittest.expectedFailure(test_values_null)
+
+    def test_values_condition_null(self):
+        eu = Case(When(based_in_eu=True, then=True), output_field=BooleanField())
+        lookup = Exact(eu, True)
+        self.assertSequenceEqual(
+            Company.objects.alias(eu=eu)
+            .annotate(lookup=lookup, negated_lookup=~lookup, q=Q(eu=True))
+            .values_list("name", "lookup", "negated_lookup", "q")
+            .order_by("name"),
+            [("Example Inc.", True, False, True), ("Foobar Ltd.", None, None, None)],
+        )
+
+    if not connection.features.supports_boolean_expr_in_select_clause:
+        unittest.expectedFailure(test_values_condition_null)
 
 
 class OrderByTests(SimpleTestCase):

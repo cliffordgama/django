@@ -2,6 +2,7 @@ import codecs
 import copy
 import operator
 import os
+from functools import cached_property
 from io import BytesIO
 from itertools import chain
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit
@@ -27,7 +28,6 @@ from django.utils.datastructures import (
     MultiValueDict,
 )
 from django.utils.encoding import escape_uri_path, iri_to_uri
-from django.utils.functional import cached_property
 from django.utils.http import is_same_domain, parse_header_parameters
 from django.utils.regex_helper import _lazy_re_compile
 
@@ -96,12 +96,16 @@ class HttpRequest:
         Return a list of MediaType instances, in order of preference (quality).
         """
         header_value = self.headers.get("Accept", "*/*")
+        media_types = []
+        for token in header_value.split(","):
+            token = token.strip()
+            try:
+                if token and (media_type := MediaType(token)).quality != 0:
+                    media_types.append(media_type)
+            except ValueError:
+                continue
         return sorted(
-            (
-                media_type
-                for token in header_value.split(",")
-                if token.strip() and (media_type := MediaType(token)).quality != 0
-            ),
+            media_types,
             key=operator.attrgetter("quality", "specificity"),
             reverse=True,
         )
@@ -270,12 +274,9 @@ class HttpRequest:
         URL constructed from the request variables.
         """
         if location is None:
-            # Make it an absolute url (but schemeless and domainless) for the
-            # edge case that the path starts with '//'.
-            location = "//%s" % self.get_full_path()
-        else:
-            # Coerce lazy locations.
-            location = str(location)
+            return iri_to_uri(self._current_scheme_host + self.get_full_path())
+        # Coerce lazy locations.
+        location = str(location)
         bits = urlsplit(location)
         if not (bits.scheme and bits.netloc):
             # Handle the simple, most common case. If the location is absolute
@@ -479,6 +480,7 @@ class HttpRequest:
             # content type does not have a charset and should be always treated
             # as UTF-8.
             if self._encoding is not None and self._encoding.lower() != "utf-8":
+                self._mark_post_parse_error()
                 raise BadRequest(
                     "HTTP requests with the 'application/x-www-form-urlencoded' "
                     "content type must be UTF-8 encoded."

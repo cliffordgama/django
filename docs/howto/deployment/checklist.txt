@@ -18,11 +18,11 @@ Error reporting needs are also widely different.
 
 The following checklist includes settings that:
 
-- must be set properly for Django to provide the expected level of security;
-- are expected to be different in each environment;
-- enable optional security features;
-- enable performance optimizations;
-- provide error reporting.
+* must be set properly for Django to provide the expected level of security;
+* are expected to be different in each environment;
+* enable optional security features;
+* enable performance optimizations;
+* provide error reporting.
 
 Many of these settings are sensitive and should be treated as confidential. If
 you're releasing the source code for your project, a common practice is to
@@ -39,7 +39,7 @@ described in the option's documentation.
 Switch away from ``manage.py runserver``
 ========================================
 
-The :djadmin:`runserver` command is not designed for a production setting. Be
+The :cli:`runserver` command is not designed for a production setting. Be
 sure to switch to a production-ready WSGI or ASGI server. For a few common
 options, see :doc:`WSGI servers </howto/deployment/wsgi/index>` or
 :doc:`ASGI servers </howto/deployment/asgi/index>`.
@@ -164,7 +164,7 @@ addresses. To use different sender addresses, modify the
 
 Static files are automatically served by the development server. In
 production, you must define a :setting:`STATIC_ROOT` directory where
-:djadmin:`collectstatic` will copy them.
+:cli:`collectstatic` will copy them.
 
 See :doc:`/howto/static-files/index` for more information.
 

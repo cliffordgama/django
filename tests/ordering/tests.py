@@ -18,7 +18,8 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Length, Upper
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, ignore_warnings
+from django.utils.deprecation import RemovedInDjango2029Warning
 
 from .models import (
     Article,
@@ -340,6 +341,8 @@ class OrderingTests(TestCase):
         with self.assertRaisesMessage(TypeError, msg):
             qs.last()
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_extra_ordering(self):
         """
         Ordering can be based on fields included from an 'extra' clause
@@ -357,6 +360,8 @@ class OrderingTests(TestCase):
             attrgetter("headline"),
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_extra_ordering_quoting(self):
         """
         If the extra clause uses an SQL keyword for a name, it will be
@@ -375,6 +380,8 @@ class OrderingTests(TestCase):
             attrgetter("headline"),
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_extra_ordering_with_table_name(self):
         self.assertQuerySetEqual(
             Article.objects.extra(order_by=["ordering_article.headline"]),
@@ -725,6 +732,37 @@ class TotallyOrderedTests(SimpleTestCase):
     def test_conditional_constraints(self):
         self.assertIs(BarcodedArticle.objects.order_by("rank").totally_ordered, False)
         self.assertIs(BarcodedArticle.objects.order_by("barcode").totally_ordered, True)
+
+    def test_alias(self):
+        self.assertIs(
+            Author.objects.alias(my_pk=F("pk")).order_by("my_pk").totally_ordered, True
+        )
+        self.assertIs(
+            Author.objects.alias(my_pk=F("name")).order_by("my_pk").totally_ordered,
+            False,
+        )
+
+    def test_alias_relation(self):
+        self.assertIs(
+            Author.objects.alias(my_editor=F("editor__pk"))
+            .order_by("my_editor")
+            .totally_ordered,
+            False,
+        )
+
+    def test_alias_self_relation(self):
+        self.assertIs(
+            BarcodedArticle.objects.alias(my_unique_rank=F("unique_rank"))
+            .order_by("my_unique_rank")
+            .totally_ordered,
+            True,
+        )
+        self.assertIs(
+            BarcodedArticle.objects.alias(parent_unique_rank=F("parent__unique_rank"))
+            .order_by("parent_unique_rank")
+            .totally_ordered,
+            False,
+        )
 
     def test_totally_ordered_none(self):
         qs = Author.objects.order_by().none()

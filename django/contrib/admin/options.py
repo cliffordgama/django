@@ -16,7 +16,7 @@ from django import forms
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.admin import helpers, widgets
+from django.contrib.admin import formfields, helpers, widgets
 from django.contrib.admin.checks import (
     BaseModelAdminChecks,
     InlineModelAdminChecks,
@@ -63,7 +63,10 @@ from django.http.response import HttpResponseBase
 from django.template.response import SimpleTemplateResponse, TemplateResponse
 from django.urls import reverse
 from django.utils.decorators import method_decorator
-from django.utils.deprecation import RemovedInDjango70Warning, warn_about_implementation
+from django.utils.deprecation import (
+    RemovedInDjango2028Warning,
+    warn_about_implementation,
+)
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.inspect import get_func_args
@@ -107,25 +110,25 @@ class Action:
     plural_description: str
     locations: list
 
-    # RemovedInDjango70Warning.
+    # RemovedInDjango2028Warning.
     def _as_tuple(self):
         return (self.func, self.name, self.description)
 
-    # RemovedInDjango70Warning.
+    # RemovedInDjango2028Warning.
     def __iter__(self):
         warnings.warn(
             "Unpacking an action tuple is deprecated. Use Action attributes instead.",
-            RemovedInDjango70Warning,
+            RemovedInDjango2028Warning,
             skip_file_prefixes=django_file_prefixes(),
         )
         return iter(self._as_tuple())
 
-    # RemovedInDjango70Warning.
+    # RemovedInDjango2028Warning.
     def __getitem__(self, index):
         warnings.warn(
             "Using indexes on an action tuple is deprecated. "
             "Use Action attributes instead.",
-            RemovedInDjango70Warning,
+            RemovedInDjango2028Warning,
             skip_file_prefixes=django_file_prefixes(),
         )
         return self._as_tuple()[index]
@@ -514,15 +517,20 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
                 return True
 
         relation_parts = []
+        reverse_found = False
         prev_field = None
         parts = lookup.split(LOOKUP_SEP)
         for part in parts:
+            if part == "pk":
+                part = model._meta.pk.name
             try:
                 field = model._meta.get_field(part)
             except FieldDoesNotExist:
                 # Lookups on nonexistent fields are ok, since they're ignored
                 # later.
                 break
+            if field.one_to_many or field.many_to_many:
+                reverse_found = True
             if not prev_field or (
                 prev_field.is_relation
                 and field not in model._meta.parents.values()
@@ -541,7 +549,7 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
             prev_field = field
             model = field.path_infos[-1].to_opts.model
 
-        if len(relation_parts) <= 1:
+        if not reverse_found and len(relation_parts) <= 1:
             # Either a local field filter, or no fields at all.
             return True
         valid_lookups = {self.date_hierarchy}
@@ -724,12 +732,12 @@ class ModelAdmin(BaseModelAdmin):
     def __init_subclass__(cls, **kwargs) -> None:
         super().__init_subclass__(**kwargs)
         if cls.__dict__.get("list_select_related") is True:
-            # RemovedInDjango70Warning: when the deprecation ends, raise a
+            # RemovedInDjango2028Warning: when the deprecation ends, raise a
             # ValueError.
             warnings.warn(
                 "Setting ModelAdmin.list_select_related to True is deprecated. "
                 "Use False or a list or tuple of fields to fetch instead.",
-                RemovedInDjango70Warning,
+                RemovedInDjango2028Warning,
                 skip_file_prefixes=django_file_prefixes(),
             )
 
@@ -913,7 +921,7 @@ class ModelAdmin(BaseModelAdmin):
         list_display = self.get_list_display(request)
         list_display_links = self.get_list_display_links(request, list_display)
         # Add the action checkboxes if any actions are available.
-        # RemovedInDjango70Warning: When the deprecation ends, replace with:
+        # RemovedInDjango2028Warning: When the deprecation ends, replace with:
         # if self.get_actions(
         #     request, action_location=ActionLocation.CHANGE_LIST
         # ):
@@ -925,14 +933,14 @@ class ModelAdmin(BaseModelAdmin):
         ChangeList = self.get_changelist(request)
         list_select_related = self.get_list_select_related(request)
         if list_select_related is True:
-            # RemovedInDjango70Warning: when the deprecation ends, remove the
+            # RemovedInDjango2028Warning: when the deprecation ends, remove the
             # below 'if' clause and raise a ValueError here.
             if self.list_select_related is not True:
                 warn_about_implementation(
                     "Returning True from ModelAdmin.get_list_select_related() is "
                     "deprecated. Return False or a list or tuple of fields to "
                     "fetch instead.",
-                    RemovedInDjango70Warning,
+                    RemovedInDjango2028Warning,
                     self.get_list_select_related,
                 )
         return ChangeList(
@@ -1126,7 +1134,7 @@ class ModelAdmin(BaseModelAdmin):
                 filtered_actions.append(action)
         return filtered_actions
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove.
+    # RemovedInDjango2028Warning: When the deprecation ends, remove.
     def _get_actions_with_action_location(
         self, request, action_location=ActionLocation.CHANGE_LIST
     ):
@@ -1137,7 +1145,7 @@ class ModelAdmin(BaseModelAdmin):
                 "Overriding get_actions() without the 'action_location' parameter is "
                 "deprecated. Update the signature to get_actions(self, request, "
                 "action_location=ActionLocation.CHANGE_LIST).",
-                RemovedInDjango70Warning,
+                RemovedInDjango2028Warning,
                 self.get_actions,
             )
             if action_location == ActionLocation.CHANGE_FORM:
@@ -1159,7 +1167,7 @@ class ModelAdmin(BaseModelAdmin):
         actions = self._filter_actions_by_permissions(request, base_actions)
         return {action.name: action for action in actions}
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove.
+    # RemovedInDjango2028Warning: When the deprecation ends, remove.
     def _get_action_choices_with_action_location(
         self,
         request,
@@ -1178,7 +1186,7 @@ class ModelAdmin(BaseModelAdmin):
                 "parameter is deprecated. Update the signature to "
                 "get_action_choices(self, request, default_choices=None, "
                 "action_location=ActionLocation.CHANGE_LIST).",
-                RemovedInDjango70Warning,
+                RemovedInDjango2028Warning,
                 self.get_action_choices,
             )
             return self.get_action_choices(request, default_choices=default_choices)
@@ -1201,7 +1209,7 @@ class ModelAdmin(BaseModelAdmin):
         if default_choices is None:
             default_choices = [("", get_blank_choice_label())]
         choices = [*default_choices]
-        # RemovedInDjango70Warning: When the deprecation ends, replace with:
+        # RemovedInDjango2028Warning: When the deprecation ends, replace with:
         # actions = self.get_actions(request, action_location=action_location)
         actions = self._get_actions_with_action_location(
             request, action_location=action_location
@@ -1356,19 +1364,36 @@ class ModelAdmin(BaseModelAdmin):
             for bit in smart_split(search_term):
                 if bit.startswith(('"', "'")) and bit[0] == bit[-1]:
                     bit = unescape_string_literal(bit)
-                # Build term lookups, skipping values invalid for their field.
+                # Build term lookups, skipping values that cannot be converted
+                # to the expected type.
                 bit_lookups = []
                 for orm_lookup, validate_field in orm_lookups:
                     if validate_field is not None:
                         formfield = validate_field.formfield()
                         try:
-                            if formfield is not None:
-                                value = formfield.to_python(bit)
-                            else:
+                            if formfield is None:
                                 # Fields like AutoField lack a form field.
                                 value = validate_field.to_python(bit)
+                            elif isinstance(formfield, forms.NullBooleanField):
+                                # Allow explicit "None" strings.
+                                formfield = formfields.StrictNullBooleanField()
+                                value = formfield.to_python(bit)
+                            elif isinstance(formfield, forms.BooleanField):
+                                # Avoid the coercion of most strings to True.
+                                value = formfields.StrictBooleanField().to_python(bit)
+                            elif isinstance(
+                                formfield,
+                                (
+                                    forms.TypedChoiceField,
+                                    forms.TypedMultipleChoiceField,
+                                ),
+                            ):
+                                # Workaround for issue #34156.
+                                value = formfield.clean(bit)
+                            else:
+                                value = formfield.to_python(bit)
                         except ValidationError:
-                            # Skip this lookup for invalid values.
+                            # Skip this lookup for invalid types.
                             continue
                     else:
                         value = bit
@@ -1594,10 +1619,10 @@ class ModelAdmin(BaseModelAdmin):
             source_model_name = request.POST.get(SOURCE_MODEL_VAR)
             source_admin = None
             if source_model_name:
-                app_label, model_name = source_model_name.split(".", 1)
                 try:
+                    app_label, model_name = source_model_name.split(".", 1)
                     source_model = apps.get_model(app_label, model_name)
-                except LookupError:
+                except (LookupError, ValueError):
                     msg = _('The app "%s" could not be found.') % source_model_name
                     self.message_user(request, msg, messages.ERROR)
                 else:
@@ -1841,7 +1866,7 @@ class ModelAdmin(BaseModelAdmin):
             else ""
         )
         action_form = self.action_form(data, auto_id=None, prefix=prefix)
-        # RemovedInDjango70Warning: When the deprecation ends, replace with:
+        # RemovedInDjango2028Warning: When the deprecation ends, replace with:
         # action_form.fields["action"].choices = self.get_action_choices(
         #     request, action_location=action_location
         # )
@@ -1857,7 +1882,7 @@ class ModelAdmin(BaseModelAdmin):
             select_across = action_form.cleaned_data["select_across"]
             if action_location == ActionLocation.CHANGE_FORM:
                 select_across = False
-            # RemovedInDjango70Warning: When the deprecation ends, replace:
+            # RemovedInDjango2028Warning: When the deprecation ends, replace:
             # actions = self.get_actions(
             #     request, action_location=action_location
             # )
@@ -2039,7 +2064,7 @@ class ModelAdmin(BaseModelAdmin):
 
     @csrf_protect_m
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
-        if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
+        if request.method in ("GET", "HEAD", "OPTIONS", "QUERY", "TRACE"):
             return self._changeform_view(request, object_id, form_url, extra_context)
 
         with transaction.atomic(using=router.db_for_write(self.model)):
@@ -2073,7 +2098,7 @@ class ModelAdmin(BaseModelAdmin):
                 )
 
         action_form = None
-        # RemovedInDjango70Warning: When the deprecation ends, replace with:
+        # RemovedInDjango2028Warning: When the deprecation ends, replace with:
         # actions = self.get_actions(
         #     request, action_location=ActionLocation.CHANGE_FORM
         # )
@@ -2083,7 +2108,7 @@ class ModelAdmin(BaseModelAdmin):
         if actions and not add:
             action_location = ActionLocation.CHANGE_FORM
             action_form = self.action_form(auto_id=None, prefix=action_location.value)
-            # RemovedInDjango70Warning: When the deprecation ends, replace:
+            # RemovedInDjango2028Warning: When the deprecation ends, replace:
             # action_form.fields["action"].choices = self.get_action_choices(
             #     request, action_location=action_location
             # )
@@ -2334,7 +2359,7 @@ class ModelAdmin(BaseModelAdmin):
         action_failed = False
         selected = request.POST.getlist(helpers.ACTION_CHECKBOX_NAME)
 
-        # RemovedInDjango70Warning: When the deprecation ends, replace with:
+        # RemovedInDjango2028Warning: When the deprecation ends, replace with:
         # actions = self.get_actions(
         #     request, action_location=ActionLocation.CHANGE_LIST
         # )
@@ -2422,7 +2447,7 @@ class ModelAdmin(BaseModelAdmin):
         # Build the action form and populate it with available actions.
         if actions:
             action_form = self.action_form(auto_id=None)
-            # RemovedInDjango70Warning: When the deprecation ends, replace:
+            # RemovedInDjango2028Warning: When the deprecation ends, replace:
             # action_form.fields["action"].choices = self.get_action_choices(
             #     request, action_location=ActionLocation.CHANGE_LIST
             # )
@@ -2482,7 +2507,7 @@ class ModelAdmin(BaseModelAdmin):
 
     @csrf_protect_m
     def delete_view(self, request, object_id, extra_context=None):
-        if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
+        if request.method in ("GET", "HEAD", "OPTIONS", "QUERY", "TRACE"):
             return self._delete_view(request, object_id, extra_context)
 
         with transaction.atomic(using=router.db_for_write(self.model)):
@@ -2563,13 +2588,13 @@ class ModelAdmin(BaseModelAdmin):
         # First check if the user can see this history.
         model = self.model
         obj = self.get_object(request, unquote(object_id))
+        if not self.has_view_or_change_permission(request, obj):
+            raise PermissionDenied
+
         if obj is None:
             return self._get_obj_does_not_exist_redirect(
                 request, model._meta, object_id
             )
-
-        if not self.has_view_or_change_permission(request, obj):
-            raise PermissionDenied
 
         # Then get the history for this object.
         app_label = self.opts.app_label
@@ -2646,6 +2671,12 @@ class ModelAdmin(BaseModelAdmin):
             if prefixes[prefix] != 1 or not prefix:
                 prefix = "%s-%s" % (prefix, prefixes[prefix])
             formset_params = self.get_formset_kwargs(request, obj, inline, prefix)
+            if formset_params.get("save_as_new") and not inline.has_add_permission(
+                request, None
+            ):
+                formset_params["data"] = formset_params["data"].copy()
+                formset_params["data"]["%s-TOTAL_FORMS" % prefix] = "0"
+                formset_params["data"]["%s-INITIAL_FORMS" % prefix] = "0"
             formset = FormSet(**formset_params)
 
             def user_deleted_form(request, obj, formset, index, inline):
@@ -2760,9 +2791,9 @@ class InlineModelAdmin(BaseModelAdmin):
         can_change = self.has_change_permission(request, obj) if request else True
         can_add = self.has_add_permission(request, obj) if request else True
         delete_confirmation_max_display = (
-            self.delete_confirmation_max_display
-            if self.delete_confirmation_max_display
-            else sys.maxsize
+            sys.maxsize
+            if self.delete_confirmation_max_display is None
+            else self.delete_confirmation_max_display
         )
 
         class DeleteProtectedModelForm(base_model_form):
@@ -2795,6 +2826,16 @@ class InlineModelAdmin(BaseModelAdmin):
                             "class_name": self._meta.model._meta.verbose_name,
                             "instance": self.instance,
                         }
+                        if delete_confirmation_max_display == 0:
+                            raise ValidationError(
+                                _(
+                                    "Deleting %(class_name)s %(instance)s would "
+                                    "require deleting some protected related "
+                                    "objects."
+                                ),
+                                code="deleting_protected",
+                                params=params,
+                            )
                         remaining_object_count = (
                             len(collector.protected) - delete_confirmation_max_display
                         )

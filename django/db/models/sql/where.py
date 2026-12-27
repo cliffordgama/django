@@ -3,14 +3,13 @@ Code to manage the creation and SQL rendering of 'where' constraints.
 """
 
 import operator
-from functools import reduce
+from functools import cached_property, reduce
 
 from django.core.exceptions import EmptyResultSet, FullResultSet
 from django.db.models.expressions import Case, When
 from django.db.models.functions import Mod
 from django.db.models.lookups import Exact
 from django.utils import tree
-from django.utils.functional import cached_property
 
 # Connection types
 AND = "AND"
@@ -59,7 +58,7 @@ class WhereNode(tree.Node):
             and self.contains_aggregate
             and not self.contains_over_clause
         ):
-            # It's must cheaper to short-circuit and stash everything in the
+            # It's much cheaper to short-circuit and stash everything in the
             # HAVING clause than split children if possible.
             return None, self, None
         where_parts = []
@@ -329,17 +328,3 @@ class NothingNode:
 
     def as_sql(self, compiler=None, connection=None):
         raise EmptyResultSet
-
-
-class ExtraWhere:
-    # The contents are a black box - assume no aggregates or windows are used.
-    contains_aggregate = False
-    contains_over_clause = False
-
-    def __init__(self, sqls, params):
-        self.sqls = sqls
-        self.params = params
-
-    def as_sql(self, compiler=None, connection=None):
-        sqls = ["(%s)" % sql for sql in self.sqls]
-        return " AND ".join(sqls), list(self.params or ())

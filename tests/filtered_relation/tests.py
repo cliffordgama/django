@@ -18,8 +18,9 @@ from django.db.models import (
 )
 from django.db.models.functions import Concat
 from django.db.models.lookups import Exact, IStartsWith
-from django.test import TestCase
+from django.test import TestCase, ignore_warnings
 from django.test.testcases import skipUnlessDBFeature
+from django.utils.deprecation import RemovedInDjango2029Warning
 
 from .models import (
     Author,
@@ -358,6 +359,31 @@ class FilteredRelationTests(TestCase):
             ],
         )
 
+    def test_lookup_sep_in_alias_values(self):
+        alias = "editor__name"
+        queryset = Book.objects.annotate(
+            **{alias: FilteredRelation("editor", condition=Q(editor__isnull=False))}
+        ).filter(title="The book by Alice")
+        self.assertSequenceEqual(queryset.values(alias), [{alias: self.editor_a.pk}])
+        self.assertSequenceEqual(queryset.values_list(alias), [(self.editor_a.pk,)])
+
+    def test_lookup_sep_in_alias_order_by(self):
+        alias = "editor__name"
+        editor_d = Editor.objects.create(name="d")
+        editor_c = Editor.objects.create(name="c")
+        book5 = Book.objects.create(
+            title="Poems from outer space", editor=editor_d, author=self.author1
+        )
+        book6 = Book.objects.create(
+            title="Stories from outer space", editor=editor_c, author=self.author1
+        )
+        queryset = Book.objects.annotate(
+            **{alias: FilteredRelation("editor", condition=Q(editor__isnull=False))}
+        ).filter(title__contains="outer space")
+        self.assertSequenceEqual(queryset.order_by(alias), [book5, book6])
+
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_extra(self):
         self.assertSequenceEqual(
             Author.objects.annotate(

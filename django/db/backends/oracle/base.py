@@ -9,6 +9,7 @@ import decimal
 import os
 import platform
 from contextlib import contextmanager
+from functools import cached_property
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -17,7 +18,6 @@ from django.db.backends.base.base import BaseDatabaseWrapper
 from django.db.backends.utils import debug_transaction
 from django.utils.asyncio import async_unsafe
 from django.utils.encoding import force_bytes, force_str
-from django.utils.functional import cached_property
 from django.utils.version import get_version_tuple
 
 try:
@@ -250,6 +250,11 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         )
         self.features.can_return_columns_from_insert = use_returning_into
         self.features.can_return_rows_from_update = use_returning_into
+
+    @property
+    def is_cluster(self):
+        with self.connection.cursor() as cursor:
+            return cursor.callfunc("DBMS_UTILITY.IS_CLUSTER_DATABASE", bool)
 
     @property
     def is_pool(self):
@@ -546,7 +551,7 @@ class FormatStylePlaceholderCursor:
                 arraysize=cursor.arraysize,
                 outconverter=outconverter,
             )
-        # oracledb 2.0.0+ returns NLOB columns with IS JSON constraints as
+        # oracledb 2.0.0+ returns NCLOB columns with IS JSON constraints as
         # dicts. Use a no-op converter to avoid this.
         elif defaultType == Database.DB_TYPE_NCLOB:
             return cursor.var(Database.DB_TYPE_NCLOB, arraysize=cursor.arraysize)

@@ -283,13 +283,13 @@ This creates a table in your database that is in the proper format that
 Django's database-cache system expects. The name of the table is taken from
 :setting:`LOCATION <CACHES-LOCATION>`.
 
-If you are using multiple database caches, :djadmin:`createcachetable` creates
+If you are using multiple database caches, :cli:`createcachetable` creates
 one table for each cache.
 
-If you are using multiple databases, :djadmin:`createcachetable` observes the
+If you are using multiple databases, :cli:`createcachetable` observes the
 ``allow_migrate()`` method of your database routers (see below).
 
-Like :djadmin:`migrate`, :djadmin:`createcachetable` won't touch an existing
+Like :cli:`migrate`, :cli:`createcachetable` won't touch an existing
 table. It will only create missing tables.
 
 To print the SQL that would be run, rather than run it, use the
@@ -742,6 +742,18 @@ Additionally, ``cache_page`` automatically sets ``Cache-Control`` and
 ``Expires`` headers in the response which affect :ref:`downstream caches
 <downstream-caches>`.
 
+.. admonition:: Responses are cached before response middleware runs
+
+    ``cache_page`` is intended for content that is safe to reuse for requests
+    to the same URL. It does not automatically vary by authentication,
+    sessions, cookies, or other request-specific state.
+
+    As a decorator wrapping the view directly, responses are cached before
+    response middleware runs. If cache variation depends on response
+    middleware, ensure it runs before the response is cached. For example, when
+    caching views containing CSRF-protected forms, follow
+    :ref:`csrf-cache-page` to ensure the ``Vary`` header is set first.
+
 Specifying per-view cache in the URLconf
 ----------------------------------------
 
@@ -859,7 +871,7 @@ It is considered an error to specify a cache name that is not configured.
 .. function:: django.core.cache.utils.make_template_fragment_key(fragment_name, vary_on=None)
 
 If you want to obtain the cache key used for a cached fragment, you can use
-``make_template_fragment_key``. ``fragment_name`` is the same as second
+``make_template_fragment_key``. ``fragment_name`` is the same as the second
 argument to the ``cache`` template tag; ``vary_on`` is a list of all additional
 arguments passed to the tag. This function can be useful for invalidating or
 overwriting a cached item, for example:
@@ -1474,7 +1486,7 @@ entries may be cached on any shared cache. The following code uses
 cache control header (it is internally called by the
 :func:`~django.views.decorators.cache.cache_control` decorator)::
 
-    from django.views.decorators.cache import patch_cache_control
+    from django.utils.cache import patch_cache_control
     from django.views.decorators.vary import vary_on_cookie
 
 

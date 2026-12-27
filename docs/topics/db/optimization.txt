@@ -101,8 +101,8 @@ of parentheses, but will call callables automatically, hiding the above
 distinction.
 
 Be careful with your own custom properties - it is up to you to implement
-caching when required, for example using the
-:class:`~django.utils.functional.cached_property` decorator.
+caching when required, for example using Python's
+:func:`@cached_property <functools.cached_property>` decorator.
 
 Use the ``with`` template tag
 -----------------------------
@@ -207,7 +207,7 @@ Use the ``FETCH_PEERS`` fetch mode
 ----------------------------------
 
 Use the :attr:`~django.db.models.FETCH_PEERS` fetch mode to make on-demand
-field access more efficient with bulk-fetching. Enable all it for all usage of
+field access more efficient with bulk-fetching. Enable it for all usage of
 your models :ref:`with a custom manager <fetch-modes-custom-manager>`.
 
 Using this fetch mode is easier than declaring fields to fetch with

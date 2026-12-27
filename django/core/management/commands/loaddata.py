@@ -6,6 +6,7 @@ import sys
 import warnings
 import zipfile
 from itertools import product
+from pathlib import PurePath
 
 from django.apps import apps
 from django.conf import settings
@@ -22,7 +23,6 @@ from django.db import (
     router,
     transaction,
 )
-from django.utils.functional import cached_property
 
 try:
     import bz2
@@ -109,7 +109,7 @@ class Command(BaseCommand):
         if transaction.get_autocommit(self.using):
             connections[self.using].close()
 
-    @cached_property
+    @functools.cached_property
     def compression_formats(self):
         """A dict mapping format names to (open function, mode arg) tuples."""
         # Forcing binary mode may be revisited after dropping Python 2 support
@@ -304,13 +304,17 @@ class Command(BaseCommand):
 
     def find_fixture_files_in_dir(self, fixture_dir, fixture_name, targets):
         fixture_files_in_dir = []
+        skipped_names = []
         path = os.path.join(fixture_dir, fixture_name)
+        prefix = fixture_name + "."
         for candidate in glob.iglob(glob.escape(path) + "*"):
-            if os.path.basename(candidate) in targets:
+            if (basename := os.path.basename(candidate)) in targets:
                 # Save the fixture_dir and fixture_name for future error
                 # messages.
                 fixture_files_in_dir.append((candidate, fixture_dir, fixture_name))
-        return fixture_files_in_dir
+            elif basename.startswith(prefix) and os.path.isfile(candidate):
+                skipped_names.append(basename)
+        return fixture_files_in_dir, skipped_names
 
     @functools.cache
     def find_fixtures(self, fixture_label):
@@ -322,13 +326,15 @@ class Command(BaseCommand):
         if self.verbosity >= 2:
             self.stdout.write("Loading '%s' fixtures..." % fixture_name)
 
+        qualified_name = fixture_name
         fixture_name, fixture_dirs = self.get_fixture_name_and_dirs(fixture_name)
         targets = self.get_targets(fixture_name, ser_fmt, cmp_fmt)
         fixture_files = []
+        skipped_names = []
         for fixture_dir in fixture_dirs:
             if self.verbosity >= 2:
                 self.stdout.write("Checking %s for fixtures..." % humanize(fixture_dir))
-            fixture_files_in_dir = self.find_fixture_files_in_dir(
+            fixture_files_in_dir, skipped_names_in_dir = self.find_fixture_files_in_dir(
                 fixture_dir,
                 fixture_name,
                 targets,
@@ -346,13 +352,27 @@ class Command(BaseCommand):
                     % (fixture_name, humanize(fixture_dir))
                 )
             fixture_files.extend(fixture_files_in_dir)
+            skipped_names.extend(skipped_names_in_dir)
+
+        if not fixture_files or self.verbosity >= 2:
+            for basename in skipped_names:
+                candidate_label = qualified_name + basename[len(fixture_name) :]
+                try:
+                    self.parse_name(candidate_label)
+                except CommandError:
+                    if not fixture_files:
+                        raise
+                    self.stdout.write(
+                        f"Skipping fixture '{candidate_label}' with an unknown "
+                        "serialization format."
+                    )
 
         if not fixture_files:
             raise CommandError("No fixture named '%s' found." % fixture_name)
 
         return fixture_files
 
-    @cached_property
+    @functools.cached_property
     def fixture_dirs(self):
         """
         Return a list of fixture directories.
@@ -394,7 +414,10 @@ class Command(BaseCommand):
                 )
             return READ_STDIN, self.format, "stdin"
 
-        parts = fixture_name.rsplit(".", 2)
+        fixture_path = PurePath(fixture_name)
+        suffixes = fixture_path.suffixes
+        name = str(fixture_path).removesuffix("".join(suffixes))
+        parts = [name, *(suffix.removeprefix(".") for suffix in suffixes)]
 
         if len(parts) > 1 and parts[-1] in self.compression_formats:
             cmp_fmt = parts[-1]

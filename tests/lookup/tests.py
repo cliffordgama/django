@@ -30,9 +30,12 @@ from django.db.models.lookups import (
     LessThan,
     LessThanOrEqual,
 )
-from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
-from django.test.utils import ignore_warnings, isolate_apps, register_lookup
-from django.utils.deprecation import RemovedInDjango70Warning
+from django.test import TestCase, ignore_warnings, skipIfDBFeature, skipUnlessDBFeature
+from django.test.utils import isolate_apps, register_lookup
+from django.utils.deprecation import (
+    RemovedInDjango2028Warning,
+    RemovedInDjango2029Warning,
+)
 
 from .models import (
     Article,
@@ -368,6 +371,96 @@ class LookupTests(TestCase):
             {self.a1.pk: {"headline": "Article 1"}},
         )
 
+    def test_in_bulk_values_annotation(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values("headline", "author_name")
+            .in_bulk([self.a1.pk])
+        )
+        self.assertEqual(
+            arts,
+            {
+                self.a1.pk: {
+                    "headline": "Article 1",
+                    "author_name": "Author 1",
+                }
+            },
+        )
+
+    def test_in_bulk_values_annotation_all_fields(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values()
+            .in_bulk([self.a1.pk])
+        )
+        self.assertEqual(
+            arts,
+            {
+                self.a1.pk: {
+                    "id": self.a1.pk,
+                    "author_id": self.au1.pk,
+                    "headline": "Article 1",
+                    "pub_date": self.a1.pub_date,
+                    "slug": "a1",
+                    "author_name": "Author 1",
+                }
+            },
+        )
+
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
+    def test_in_bulk_values_extra_select_all_fields(self):
+        arts = (
+            Article.objects.extra(select={"marker": "1"}).values().in_bulk([self.a1.pk])
+        )
+        self.assertEqual(
+            arts,
+            {
+                self.a1.pk: {
+                    "marker": 1,
+                    "id": self.a1.pk,
+                    "author_id": self.au1.pk,
+                    "headline": "Article 1",
+                    "pub_date": self.a1.pub_date,
+                    "slug": "a1",
+                }
+            },
+        )
+
+    def test_in_bulk_values_list_annotation(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values_list("author_name", "headline")
+            .in_bulk([self.a1.pk])
+        )
+        self.assertEqual(arts, {self.a1.pk: ("Author 1", "Article 1")})
+
+    def test_in_bulk_values_list_annotation_before_pk(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values_list("author_name", "pk")
+            .in_bulk([self.a1.pk])
+        )
+        self.assertEqual(arts, {self.a1.pk: ("Author 1", self.a1.pk)})
+
+    def test_in_bulk_values_list_named_annotation(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values_list("headline", "author_name", named=True)
+            .in_bulk([self.a1.pk])
+        )
+        article = arts[self.a1.pk]
+        self.assertEqual(article._fields, ("pk", "headline", "author_name"))
+        self.assertEqual(article, (self.a1.pk, "Article 1", "Author 1"))
+
+    def test_in_bulk_values_list_flat_annotation(self):
+        arts = (
+            Article.objects.annotate(author_name=F("author__name"))
+            .values_list("author_name", flat=True)
+            .in_bulk([self.a1.pk])
+        )
+        self.assertEqual(arts, {self.a1.pk: "Author 1"})
+
     def test_in_bulk_values_fields_including_pk(self):
         arts = Article.objects.values("pk", "headline").in_bulk([self.a1.pk])
         self.assertEqual(
@@ -502,18 +595,18 @@ class LookupTests(TestCase):
         self.assertEqual(arts1.slug, "a1")
         self.assertEqual(arts1.headline, "Article 1")
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove this
+    # RemovedInDjango2028Warning: When the deprecation ends, remove this
     # test.
     def test_in_bulk_values_list_flat_empty(self):
-        with ignore_warnings(category=RemovedInDjango70Warning):
+        with ignore_warnings(category=RemovedInDjango2028Warning):
             arts = Article.objects.values_list(flat=True).in_bulk([])
         self.assertEqual(arts, {})
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove this
+    # RemovedInDjango2028Warning: When the deprecation ends, remove this
     # test.
     def test_in_bulk_values_list_flat_all(self):
         Article.objects.exclude(pk__in=[self.a1.pk, self.a2.pk]).delete()
-        with ignore_warnings(category=RemovedInDjango70Warning):
+        with ignore_warnings(category=RemovedInDjango2028Warning):
             arts = Article.objects.values_list(flat=True).in_bulk()
         self.assertEqual(
             arts,
@@ -523,10 +616,10 @@ class LookupTests(TestCase):
             },
         )
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove this
+    # RemovedInDjango2028Warning: When the deprecation ends, remove this
     # test.
     def test_in_bulk_values_list_flat_pks(self):
-        with ignore_warnings(category=RemovedInDjango70Warning):
+        with ignore_warnings(category=RemovedInDjango2028Warning):
             arts = Article.objects.values_list(flat=True).in_bulk(
                 [self.a1.pk, self.a2.pk]
             )
@@ -644,6 +737,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_extra(self):
         # The values() method works with "extra" fields specified in
         # extra(select).
@@ -771,6 +866,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_nonexistent_field(self):
         # However, an exception FieldDoesNotExist will be thrown if you specify
         # a nonexistent field name in values() (a field that is neither in the
@@ -824,9 +921,9 @@ class LookupTests(TestCase):
             ],
         )
 
-    # RemovedInDjango70Warning: When the deprecation ends, remove this test.
+    # RemovedInDjango2028Warning: When the deprecation ends, remove this test.
     def test_values_list_flat_no_fields(self):
-        with ignore_warnings(category=RemovedInDjango70Warning):
+        with ignore_warnings(category=RemovedInDjango2028Warning):
             qs = Article.objects.values_list(flat=True)
         self.assertSequenceEqual(
             qs,
@@ -883,6 +980,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_list_extra(self):
         self.assertSequenceEqual(
             Article.objects.extra(select={"id_plus_one": "id+1"})
@@ -949,7 +1048,7 @@ class LookupTests(TestCase):
         with self.assertRaisesMessage(TypeError, msg):
             Article.objects.values_list("id", "headline", flat=True)
 
-    # RemovedInDjango70Warning: When the deprecation ends, replace with:
+    # RemovedInDjango2028Warning: When the deprecation ends, replace with:
     # def test_values_list_flat_empty_error(self):
     #     msg = (
     #         "'flat' is not valid when values_list is called with no fields."
@@ -962,7 +1061,7 @@ class LookupTests(TestCase):
             "is deprecated. Pass an explicit field name instead, like "
             "'pk'."
         )
-        with self.assertRaisesMessage(RemovedInDjango70Warning, msg):
+        with self.assertRaisesMessage(RemovedInDjango2028Warning, msg):
             Article.objects.values_list(flat=True)
 
     def test_get_next_previous_by(self):
@@ -1087,6 +1186,41 @@ class LookupTests(TestCase):
     def test_in_empty_list(self):
         self.assertSequenceEqual(Article.objects.filter(id__in=[]), [])
 
+    def test_in_iterator_rhs(self):
+        tests = [
+            ("direct values", [self.a1.id, self.a2.id]),
+            ("expression", [self.a1.id, Value(self.a2.id)]),
+        ]
+        for case, values in tests:
+            with self.subTest(case=case):
+                self.assertCountEqual(
+                    Article.objects.alias(article_id=F("id")).filter(
+                        article_id__in=iter(values)
+                    ),
+                    [self.a1, self.a2],
+                )
+
+    def test_range_iterator_rhs(self):
+        self.assertCountEqual(
+            Article.objects.alias(article_id=F("id")).filter(
+                article_id__range=iter([self.a1.id, self.a2.id])
+            ),
+            [self.a1, self.a2],
+        )
+
+    def test_range_lookup_requires_exactly_two_values(self):
+        qs = Article.objects.filter(headline__range=["a", "b", "c"])
+        with self.assertRaises(ValueError):
+            list(qs)
+
+    @ignore_warnings(category=RemovedInDjango2028Warning)
+    def test_range_lookup_requires_two_values_with_percent_alias(self):
+        qs = Article.objects.annotate(
+            **{"x%sy": Value("value", output_field=models.CharField())}
+        ).filter(**{"x%sy__range": ["a", "b", "c"]})
+        with self.assertRaises(ValueError):
+            list(qs)
+
     def test_in_different_database(self):
         with self.assertRaisesMessage(
             ValueError,
@@ -1112,9 +1246,56 @@ class LookupTests(TestCase):
         sql = ctx.captured_queries[0]["sql"]
         self.assertIn("IN (%s)" % self.a1.pk, sql)
 
-    def test_in_ignore_solo_none(self):
-        with self.assertNumQueries(0):
-            self.assertSequenceEqual(Article.objects.filter(id__in=[None]), [])
+    def test_in_append_or_isnull(self):
+        a8 = Article.objects.create(
+            headline="Article 8", pub_date=datetime(2026, 9, 24), slug="a8"
+        )
+        # make sure we get "{lhs_sql} IS NULL" when testing against a list
+        # of values containing only None
+        with self.assertNumQueries(1):
+            self.assertSequenceEqual(
+                Article.objects.filter(author__in=[None]),
+                [a8],
+            )
+        # make sure "OR {lhs_sql} IS NULL" is appended to the SQL clause when
+        # the rhs contains None but also other values
+        self.assertQuerySetEqual(
+            Article.objects.filter(author__in=[None, self.au1]),
+            Article.objects.filter(Q(author=self.au1) | Q(author=None)),
+        )
+
+    def test_in_append_or_isnull_join(self):
+        a9 = Article.objects.create(
+            headline="Article 9", pub_date=datetime(2026, 9, 24), slug="a9"
+        )
+        # make sure we get "{lhs_sql} IS NULL" when testing against a list
+        # of values containing only None
+        with self.assertNumQueries(1):
+            self.assertSequenceEqual(
+                Article.objects.filter(author__name__in=[None]),
+                [a9],
+            )
+        # make sure "OR {lhs_sql} IS NULL" is appended to the SQL clause when
+        # the rhs contains None but also other values
+        self.assertQuerySetEqual(
+            Article.objects.filter(author__name__in=[None, self.au1.name]),
+            Article.objects.filter(
+                Q(author__name=None) | Q(author__name=self.au1.name)
+            ),
+        )
+
+    def test_in_negated_none(self):
+        articles = Article.objects.exclude(author__name__in=[None])
+        self.assertIn("INNER JOIN", str(articles.query))
+
+    def test_in_negated_nullable_fk(self):
+        no_author_article = Article.objects.create(pub_date=datetime(2005, 7, 26))
+        articles = Article.objects.exclude(author__name__in=[self.au1.name])
+        self.assertIn(no_author_article, articles)
+
+    def test_in_exclude_lhs_not_nullable(self):
+        articles = Article.objects.exclude(pub_date__in=[datetime(2005, 7, 26)])
+        self.assertNotIn("IS NOT NULL", str(articles.query))
 
     def test_in_ignore_none_with_unhashable_items(self):
         class UnhashableInt(int):

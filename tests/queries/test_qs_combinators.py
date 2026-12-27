@@ -14,16 +14,19 @@ from django.db.models import (
 )
 from django.db.models.functions import Cast, Mod
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
-from django.test.utils import CaptureQueriesContext
+from django.test.utils import CaptureQueriesContext, ignore_warnings
+from django.utils.deprecation import RemovedInDjango2029Warning
 
 from .models import (
     Annotation,
     Article,
     Author,
     Celebrity,
+    Cover,
     ExtraInfo,
     Note,
     Number,
+    Ranking,
     Report,
     ReservedName,
     Tag,
@@ -91,9 +94,9 @@ class QuerySetSetOperationTests(TestCase):
 
     def test_union_empty_slice(self):
         qs = Number.objects.union()
-        self.assertNumbersEqual(qs[:1], [0])
+        self.assertNumbersEqual(qs.order_by("num")[:1], [0])
         qs = Number.objects.union(all=True)
-        self.assertNumbersEqual(qs[:1], [0])
+        self.assertNumbersEqual(qs.order_by("num")[:1], [0])
         self.assertNumbersEqual(qs.order_by("num")[0:], list(range(0, 10)))
 
     def test_union_all_none_slice(self):
@@ -318,6 +321,8 @@ class QuerySetSetOperationTests(TestCase):
         )
         self.assertCountEqual(qs1.union(qs2), [(1, 0), (0, 2)])
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_union_with_extra_and_values_list(self):
         qs1 = (
             Number.objects.filter(num=1)
@@ -392,6 +397,15 @@ class QuerySetSetOperationTests(TestCase):
             operator.itemgetter("num"),
         )
 
+    def test_order_by_unselected_field_cloned_values(self):
+        numbers = Number.objects.filter(num__in=[1, 2])
+        qs = numbers.union(numbers).values("num").order_by("other_num")
+        clone = qs.all()
+        expected = [{"num": 2}, {"num": 1}]
+
+        self.assertQuerySetEqual(qs, expected)
+        self.assertQuerySetEqual(clone, expected)
+
     def test_order_by_annotation_transform(self):
         class Mod2(Mod, Transform):
             def __init__(self, expr):
@@ -445,6 +459,29 @@ class QuerySetSetOperationTests(TestCase):
         qs2 = Tag.objects.filter(name__in=["C"])[:1]
         self.assertSequenceEqual(qs1.union(qs2), [a, c])
 
+    @skipUnlessDBFeature(
+        "supports_select_difference",
+        "supports_select_intersection",
+        "supports_slicing_ordering_in_compound",
+        "ignores_unnecessary_order_by_in_subqueries",
+    )
+    def test_combined_default_ordering_by_related_fields(self):
+        note = Note.objects.create(note="n1", misc="m1")
+        extra = ExtraInfo.objects.create(info="e1", note=note)
+        author_b = Author.objects.create(name="b", num=1, extra=extra)
+        author_a = Author.objects.create(name="a", num=2, extra=extra)
+        r1 = Ranking.objects.create(rank=1, author=author_b)
+        r2 = Ranking.objects.create(rank=2, author=author_a)
+
+        qs = Ranking.objects.all()
+        for combined in [
+            qs.union(qs),
+            qs.intersection(qs),
+            qs.difference(qs.filter(rank=3)),
+        ]:
+            with self.subTest(combinator=combined.query.combinator):
+                self.assertSequenceEqual(list(combined), [r2, r1])
+
     def test_union_multiple_models_with_values_list_and_order(self):
         reserved_name = ReservedName.objects.create(name="rn1", order=0)
         qs1 = Celebrity.objects.all()
@@ -454,6 +491,8 @@ class QuerySetSetOperationTests(TestCase):
             [reserved_name.pk],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_union_multiple_models_with_values_list_and_order_by_extra_select(self):
         reserved_name = ReservedName.objects.create(name="rn1", order=0)
         qs1 = Celebrity.objects.extra(select={"extra_name": "name"})
@@ -756,6 +795,16 @@ class QuerySetSetOperationTests(TestCase):
         # switched order, now 'exists' again:
         list(qs2.union(qs1).order_by("num"))
 
+    def test_order_by_non_selected_column_from_default_ordering(self):
+        qs = Cover.objects.values("title")
+        msg = "ORDER BY term does not match any column in the result set"
+        with self.assertRaisesMessage(DatabaseError, msg):
+            list(qs.union(qs))
+        with self.assertRaisesMessage(DatabaseError, msg):
+            list(qs.intersection(qs))
+        with self.assertRaisesMessage(DatabaseError, msg):
+            list(qs.difference(qs))
+
     @skipUnlessDBFeature("supports_select_difference", "supports_select_intersection")
     def test_qs_with_subcompound_qs(self):
         qs1 = Number.objects.all()
@@ -789,6 +838,7 @@ class QuerySetSetOperationTests(TestCase):
                 "filter",
                 "only",
                 "prefetch_related",
+                "select_for_update",
                 "select_related",
                 "update",
             ):

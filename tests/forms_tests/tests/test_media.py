@@ -3,6 +3,7 @@ from django.forms.widgets import MediaAsset, Script, Stylesheet
 from django.template import Context, Template
 from django.test import SimpleTestCase, override_settings
 from django.utils.html import html_safe
+from django.utils.safestring import mark_safe
 
 
 @override_settings(STATIC_URL="http://media.example.com/static/")
@@ -17,6 +18,7 @@ class MediaAssetTestCase(SimpleTestCase):
     def test_eq(self):
         self.assertEqual(MediaAsset("path/to/css"), MediaAsset("path/to/css"))
         self.assertEqual(MediaAsset("path/to/css"), "path/to/css")
+        self.assertNotEqual(MediaAsset("path/to/css", media="all"), "path/to/css")
         self.assertNotEqual(
             MediaAsset("path/to/css", media="all"), MediaAsset("path/to/css")
         )
@@ -785,17 +787,46 @@ class FormsMediaTestCase(SimpleTestCase):
         # c.css comes before a.css because widget1 + widget2 establishes this
         # order.
         self.assertEqual(
-            merged._css, {"screen": ["c.css", "a.css"], "all": ["d.css", "e.css"]}
+            merged._css,
+            {
+                "screen": [
+                    Stylesheet("c.css", media="screen"),
+                    Stylesheet("a.css", media="screen"),
+                ],
+                "all": [
+                    Stylesheet("d.css", media="all"),
+                    Stylesheet("e.css", media="all"),
+                ],
+            },
         )
         merged += widget3
         # widget3 contains an explicit ordering of c.css and a.css.
         self.assertEqual(
             merged._css,
-            {"screen": ["a.css", "b.css", "c.css"], "all": ["d.css", "e.css"]},
+            {
+                "screen": [
+                    Stylesheet("a.css", media="screen"),
+                    Stylesheet("b.css", media="screen"),
+                    Stylesheet("c.css", media="screen"),
+                ],
+                "all": [
+                    Stylesheet("d.css", media="all"),
+                    Stylesheet("e.css", media="all"),
+                ],
+            },
         )
         # Media ordering does not matter.
         merged = widget1 + widget4
-        self.assertEqual(merged._css, {"screen": ["c.css"], "all": ["d.css", "e.css"]})
+        self.assertEqual(
+            merged._css,
+            {
+                "screen": [Stylesheet("c.css", media="screen")],
+                "all": [
+                    Stylesheet("d.css", media="all"),
+                    Stylesheet("e.css", media="all"),
+                ],
+            },
+        )
 
     def test_add_js_deduplication(self):
         widget1 = Media(js=["a", "b", "c"])
@@ -824,24 +855,62 @@ class FormsMediaTestCase(SimpleTestCase):
         widget3 = Media(css={"screen": ["a.css"], "all": ["b.css", "c.css"]})
         widget4 = Media(css={"screen": ["a.css"], "all": ["c.css", "b.css"]})
         merged = widget1 + widget1
-        self.assertEqual(merged._css_lists, [{"screen": ["a.css"], "all": ["b.css"]}])
-        self.assertEqual(merged._css, {"screen": ["a.css"], "all": ["b.css"]})
+        self.assertEqual(
+            merged._css_lists,
+            [
+                {
+                    "screen": [Stylesheet("a.css", media="screen")],
+                    "all": [Stylesheet("b.css", media="all")],
+                }
+            ],
+        )
+        self.assertEqual(
+            merged._css,
+            {
+                "screen": [Stylesheet("a.css", media="screen")],
+                "all": [Stylesheet("b.css", media="all")],
+            },
+        )
         merged = widget1 + widget2
         self.assertEqual(
             merged._css_lists,
             [
-                {"screen": ["a.css"], "all": ["b.css"]},
-                {"screen": ["c.css"]},
+                {
+                    "screen": [Stylesheet("a.css", media="screen")],
+                    "all": [Stylesheet("b.css", media="all")],
+                },
+                {"screen": [Stylesheet("c.css", media="screen")]},
             ],
         )
-        self.assertEqual(merged._css, {"screen": ["a.css", "c.css"], "all": ["b.css"]})
+        self.assertEqual(
+            merged._css,
+            {
+                "screen": [
+                    Stylesheet("a.css", media="screen"),
+                    Stylesheet("c.css", media="screen"),
+                ],
+                "all": [Stylesheet("b.css", media="all")],
+            },
+        )
         merged = widget3 + widget4
         # Ordering within lists is preserved.
         self.assertEqual(
             merged._css_lists,
             [
-                {"screen": ["a.css"], "all": ["b.css", "c.css"]},
-                {"screen": ["a.css"], "all": ["c.css", "b.css"]},
+                {
+                    "screen": [Stylesheet("a.css", media="screen")],
+                    "all": [
+                        Stylesheet("b.css", media="all"),
+                        Stylesheet("c.css", media="all"),
+                    ],
+                },
+                {
+                    "screen": [Stylesheet("a.css", media="screen")],
+                    "all": [
+                        Stylesheet("c.css", media="all"),
+                        Stylesheet("b.css", media="all"),
+                    ],
+                },
             ],
         )
         msg = (
@@ -856,7 +925,9 @@ class FormsMediaTestCase(SimpleTestCase):
         media = Media(css={"screen": ["a.css"]}, js=["a"])
         empty_media = Media()
         merged = media + empty_media
-        self.assertEqual(merged._css_lists, [{"screen": ["a.css"]}])
+        self.assertEqual(
+            merged._css_lists, [{"screen": [Stylesheet("a.css", media="screen")]}]
+        )
         self.assertEqual(merged._js_lists, [["a"]])
 
     def test_add_invalid_type(self):
@@ -865,6 +936,56 @@ class FormsMediaTestCase(SimpleTestCase):
 
         with self.assertRaises(TypeError):
             Media() + InvalidType()
+
+    def test_html_safe_string_js(self):
+        tag = mark_safe('<script defer src="https://example.org/asset.js"></script>')
+        media = Media(js=[tag])
+        self.assertEqual(str(media), tag)
+
+    def test_html_safe_string_css(self):
+        tag = mark_safe('<link href="https://example.org/asset.css" rel="stylesheet">')
+        media = Media(css={"all": [tag]})
+        self.assertEqual(str(media), tag)
+
+    def test_html_safe_string_deduplication(self):
+        js_tag = mark_safe('<script defer src="https://example.org/asset.js"></script>')
+        css_tag = mark_safe(
+            '<link href="https://example.org/asset.css" rel="stylesheet">'
+        )
+        media = Media(
+            css={"all": [css_tag, css_tag, "/path/to/css1"]},
+            js=[js_tag, js_tag, Script("/path/to/js1")],
+        )
+        self.assertHTMLEqual(
+            str(media),
+            '<link href="https://example.org/asset.css" rel="stylesheet">\n'
+            '<link href="/path/to/css1" media="all" rel="stylesheet">\n'
+            '<script defer src="https://example.org/asset.js"></script>\n'
+            '<script src="/path/to/js1"></script>',
+        )
+
+    def test_html_safe_string_merging(self):
+        js_tag = mark_safe('<script defer src="https://example.org/asset.js"></script>')
+        css_tag = mark_safe(
+            '<link href="https://example.org/asset.css" rel="stylesheet">'
+        )
+        m1 = Media(
+            css={"all": [css_tag, "/path/to/css1"]},
+            js=["/path/to/js1", js_tag],
+        )
+        m2 = Media(
+            css={"all": [css_tag]},
+            js=[js_tag, Script("/path/to/js2")],
+        )
+        merged = m1 + m2
+        self.assertHTMLEqual(
+            str(merged),
+            '<link href="https://example.org/asset.css" rel="stylesheet">\n'
+            '<link href="/path/to/css1" media="all" rel="stylesheet">\n'
+            '<script src="/path/to/js1"></script>\n'
+            '<script defer src="https://example.org/asset.js"></script>\n'
+            '<script src="/path/to/js2"></script>',
+        )
 
     def test_render_js_with_attrs(self):
         media = Media(js=[Script("/path/to/js", integrity="sha256-abc")])
